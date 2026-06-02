@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Roma — Giugno 2026 Events</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f9f7f5; color: #2c2c2a; padding: 2rem 1rem; }
+    .container { max-width: 1200px; margin: 0 auto; }
+    .header { text-align: center; margin-bottom: 3rem; }
+    .header h1 { font-size: 2.5rem; font-weight: 600; margin-bottom: 0.5rem; }
+    .header p { font-size: 1rem; color: #5f5e5a; }
+    .loading { text-align: center; padding: 2rem; font-size: 1.1rem; color: #888; }
+    .spinner { display: inline-block; width: 20px; height: 20px; border: 3px solid #ddd; border-top-color: #2c2c2a; border-radius: 50%; animation: spin 0.8s linear infinite; margin-right: 10px; vertical-align: middle; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .error { background: #FCEBEB; border: 1px solid #E24B4A; color: #A32D2D; padding: 1rem 1.25rem; border-radius: 8px; margin-bottom: 2rem; }
+    .error-text { margin: 0; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 2rem; }
+    .tab-btn { padding: 0.5rem 1rem; border: 1px solid #b4b2a9; background: white; border-radius: 20px; cursor: pointer; font-size: 0.875rem; transition: all 0.15s; white-space: nowrap; }
+    .tab-btn.active { background: #2c2c2a; color: white; border-color: #2c2c2a; }
+    .tab-btn:hover { border-color: #2c2c2a; }
+    .cards-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; margin-bottom: 3rem; }
+    .card { background: white; border: 1px solid #d3d1c7; border-radius: 12px; padding: 1.25rem; display: flex; flex-direction: column; }
+    .card:hover { border-color: #5f5e5a; }
+    .card-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; margin-top: 2px; }
+    .card-title { font-size: 0.95rem; font-weight: 600; margin: 0.5rem 0 0.25rem; display: flex; align-items: flex-start; gap: 8px; }
+    .card-meta { font-size: 0.8rem; color: #5f5e5a; margin: 0 0 0.25rem; }
+    .card-venue { font-size: 0.8rem; color: #888; margin: 0 0 0.75rem; }
+    .card-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 0.5rem 0; }
+    .badge { display: inline-block; font-size: 0.7rem; padding: 2px 8px; border-radius: 10px; font-weight: 500; }
+    .badge-free { background: #EAF3DE; color: #3B6D11; }
+    .badge-ongoing { background: #E6F1FB; color: #185FA5; }
+    .badge-sold { background: #FCEBEB; color: #A32D2D; }
+    .card-link { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8rem; color: #185FA5; text-decoration: none; padding: 0.4rem 0.75rem; border: 1px solid #b4b2a9; border-radius: 6px; margin-top: auto; width: fit-content; transition: all 0.15s; }
+    .card-link:hover { border-color: #185FA5; background: #E6F1FB; }
+    .section-label { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #888; margin: 2rem 0 1rem; }
+    .dot-music { background: #7F77DD; }
+    .dot-art { background: #1D9E75; }
+    .dot-theatre { background: #D85A30; }
+    .dot-cinema { background: #BA7517; }
+    .dot-heritage { background: #378ADD; }
+    .dot-social { background: #D4537E; }
+    .hidden { display: none; }
+    .cache-note { font-size: 0.8rem; color: #5f5e5a; margin-top: 2rem; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Roma — Giugno 2026</h1>
+      <p>Comprehensive monthly program · updated live</p>
+    </div>
+
+    <div id="loading" class="loading"><span class="spinner"></span>Loading events...</div>
+    <div id="error" class="error hidden"><p class="error-text" id="error-text"></p></div>
+
+    <div id="content" class="hidden">
+      <div class="tabs" id="tabs"></div>
+      <div id="events-container"></div>
+      <p class="cache-note" id="cache-note"></p>
+    </div>
+  </div>
+
+  <script>
+    const CACHE_KEY = 'roma_events_cache';
+    const CACHE_DURATION = 24 * 60 * 60 * 1000; // 1 day in ms
+    const API_URL = window.location.origin === 'file://' 
+      ? 'http://localhost:3000/api/search' 
+      : '/api/search';
+
+    const categories = {
+      music: { label: 'Music & concerts', dot: 'dot-music' },
+      art: { label: 'Art & exhibitions', dot: 'dot-art' },
+      theatre: { label: 'Theatre & opera', dot: 'dot-theatre' },
+      cinema: { label: 'Cinema', dot: 'dot-cinema' },
+      heritage: { label: 'Heritage & tours', dot: 'dot-heritage' },
+      social: { label: 'Social & festivals', dot: 'dot-social' }
+    };
+
+    let allEvents = [];
+
+    async function fetchEvents() {
+      const cached = localStorage.getItem(CACHE_KEY);
+      const now = Date.now();
+
+      if (cached) {
+        const { timestamp, data } = JSON.parse(cached);
+        if (now - timestamp < CACHE_DURATION) {
+          console.log('Using cached events');
+          return data;
+        }
+      }
+
+      try {
+        const response = await fetch(API_URL);
+        if (!response.ok) throw new Error(`API error: ${response.status}`);
+        
+        const data = await response.json();
+        localStorage.setItem(CACHE_KEY, JSON.stringify({ timestamp: now, data }));
+        console.log('Fetched fresh events');
+        return data;
+      } catch (err) {
+        console.error('Fetch failed:', err);
+        if (cached) {
+          console.log('Falling back to stale cache');
+          return JSON.parse(cached).data;
+        }
+        throw err;
+      }
+    }
+
+    function renderEvents(events, filter = 'all') {
+      const container = document.getElementById('events-container');
+      container.innerHTML = '';
+
+      const filtered = filter === 'all' 
+        ? events 
+        : events.filter(e => e.category === filter);
+
+      const grouped = {};
+      filtered.forEach(event => {
+        const cat = event.category;
+        if (!grouped[cat]) grouped[cat] = [];
+        grouped[cat].push(event);
+      });
+
+      Object.entries(categories).forEach(([catKey, catData]) => {
+        if (!grouped[catKey]) return;
+
+        const section = document.createElement('div');
+        const label = document.createElement('div');
+        label.className = 'section-label';
+        label.textContent = catData.label;
+        section.appendChild(label);
+
+        const grid = document.createElement('div');
+        grid.className = 'cards-grid';
+
+        grouped[catKey].forEach(event => {
+          const card = document.createElement('div');
+          card.className = 'card';
+
+          const title = document.createElement('div');
+          title.className = 'card-title';
+          title.innerHTML = `<span class="card-dot ${catData.dot}"></span><span>${event.name}</span>`;
+
+          const meta = document.createElement('div');
+          meta.className = 'card-meta';
+          meta.textContent = event.date;
+
+          const venue = document.createElement('div');
+          venue.className = 'card-venue';
+          venue.textContent = event.venue;
+
+          const badges = document.createElement('div');
+          badges.className = 'card-badges';
+          event.badges?.forEach(badge => {
+            const b = document.createElement('span');
+            b.className = `badge badge-${badge.type}`;
+            b.textContent = badge.label;
+            badges.appendChild(b);
+          });
+
+          const link = document.createElement('a');
+          link.className = 'card-link';
+          link.href = event.link;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.innerHTML = `<i class="fas fa-external-link-alt"></i> More info`;
+
+          card.appendChild(title);
+          card.appendChild(meta);
+          card.appendChild(venue);
+          if (badges.children.length) card.appendChild(badges);
+          card.appendChild(link);
+
+          grid.appendChild(card);
+        });
+
+        section.appendChild(grid);
+        container.appendChild(section);
+      });
+    }
+
+    function renderTabs(events) {
+      const tabs = document.getElementById('tabs');
+      tabs.innerHTML = '';
+
+      const allBtn = document.createElement('button');
+      allBtn.className = 'tab-btn active';
+      allBtn.textContent = 'All';
+      allBtn.onclick = () => switchTab('all', allBtn);
+      tabs.appendChild(allBtn);
+
+      Object.entries(categories).forEach(([key, data]) => {
+        const btn = document.createElement('button');
+        btn.className = 'tab-btn';
+        btn.textContent = data.label;
+        btn.onclick = () => switchTab(key, btn);
+        tabs.appendChild(btn);
+      });
+    }
+
+    function switchTab(filter, btn) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderEvents(allEvents, filter);
+    }
+
+    async function init() {
+      try {
+        allEvents = await fetchEvents();
+        
+        document.getElementById('loading').classList.add('hidden');
+        document.getElementById('content').classList.remove('hidden');
+
+        renderTabs(allEvents);
+        renderEvents(allEvents);
+
+        const cached = localStorage.getItem(CACHE_KEY);
+        if (cached) {
+          const { timestamp } = JSON.parse(cached);
+          const age = Math.floor((Date.now() - timestamp) / 1000 / 60);
+          const note = document.getElementById('cache-note');
+          note.textContent = `Cached ${age} minute${age !== 1 ? 's' : ''} ago · Reload to refresh`;
+        }
+      } catch (err) {
+        document.getElementById('loading').classList.add('hidden');
+        document.getElementById('error').classList.remove('hidden');
+        document.getElementById('error-text').textContent = `Failed to load events: ${err.message}`;
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
